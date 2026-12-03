@@ -157,7 +157,7 @@ Par défaut, le topic est `wrap_notificator/flash/{sessionId}`. Dans votre layou
 
 ### Topics privés génériques
 
-`PrivateTopicNotifier` publie une mise à jour privée, ajoute le topic au grant du cookie Mercure de la réponse courante et l'ajoute automatiquement à l'écoute `wrap_notify_browser()`. Le contrôleur doit construire le topic avec l'identité de l'utilisateur autorisé : tout topic enregistré par ce service est accordé dans le cookie de la requête.
+`PrivateTopicNotifier` publie une mise à jour privée, ajoute le topic au grant du cookie Mercure de la réponse courante et l'ajoute automatiquement à l'écoute Twig choisie. Le contrôleur doit construire le topic avec l'identité de l'utilisateur autorisé : tout topic enregistré par ce service est accordé dans le cookie de la requête.
 
 ```php
 use Neox\WrapNotificatorBundle\Service\PrivateTopicNotifier;
@@ -165,10 +165,10 @@ use Symfony\Component\HttpFoundation\Response;
 
 public function notifications(PrivateTopicNotifier $mercure): Response
 {
-    $mercure->publish('users/42/notifications', [
+        $mercure->publish('users/42/notifications', [
         'title' => 'Commande prête',
         'message' => 'Votre commande peut être récupérée.',
-    ]);
+        ], PrivateTopicNotifier::TARGET_BOTH); // browser, system ou both (valeur par défaut)
 
     return $this->render('notifications.html.twig');
 }
@@ -181,7 +181,21 @@ Dans le layout, incluez le bootstrap puis l'écouteur sans liste explicite :
 {{ wrap_notify_browser() }}
 ```
 
-Pour autoriser un abonnement privé sans publier immédiatement, appelez `$mercure->subscribe($topic)` dans l'action qui rend la page. Cet appel inscrit le topic dans les attributs de la requête courante. Lors du traitement de la réponse, le subscriber Mercure ajoute ce topic au JWT du cookie `mercureAuthorization`. Puis `wrap_notify_browser()` récupère le même topic dans Twig et ouvre l'EventSource avec `withCredentials: true`. Le cookie est donc lié à la réponse qui rend cette page : appelez `subscribe()` avant `render()`.
+Pour autoriser un abonnement privé sans publier immédiatement, appelez `$mercure->subscribe($topic, $target)` dans l'action qui rend la page. `$target` vaut `PrivateTopicNotifier::TARGET_BROWSER`, `TARGET_SYSTEM` ou `TARGET_BOTH` (défaut). Cet appel inscrit le topic et sa cible dans les attributs de la requête courante. Lors du traitement de la réponse, le subscriber Mercure ajoute le topic au JWT du cookie `mercureAuthorization`. Ensuite `wrap_notify_browser()` et/ou `wrap_notify_system()` récupèrent uniquement les topics qui leur sont destinés et ouvrent l'EventSource avec `withCredentials: true`. Le cookie est lié à la réponse qui rend la page : appelez `subscribe()` avant `render()`.
+
+Exemple : Windows uniquement, sans toast navigateur :
+
+```php
+$mercure->subscribe($topic, PrivateTopicNotifier::TARGET_SYSTEM);
+return $this->render('notifications/index.html.twig');
+```
+
+```twig
+{{ wrap_notify_bootstrap() }}
+{{ wrap_notify_system() }}
+```
+
+Utilisez `TARGET_BROWSER` avec `wrap_notify_browser()`, ou `TARGET_BOTH` avec les deux helpers pour obtenir les deux affichages.
 
 Configuration du hub et du cookie abonné :
 

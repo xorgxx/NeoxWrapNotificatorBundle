@@ -75,6 +75,9 @@ final class PrivateTopicNotifierTest extends TestCase
         $html = (new WrapNotifyExtension(['enabled' => true, 'public_url' => 'https://example.com/.well-known/mercure'], $requestStack))->renderBrowser();
         self::assertStringContainsString($topic, $html);
         self::assertStringContainsString('"withCredentials":true', $html);
+        $systemHtml = (new WrapNotifyExtension(['enabled' => true, 'public_url' => 'https://example.com/.well-known/mercure'], $requestStack))->renderSystem();
+        self::assertStringContainsString($topic, $systemHtml);
+        self::assertStringContainsString('"withCredentials":true', $systemHtml);
     }
 
     public function testPrivateSubscriptionCanBeRegisteredWithoutPublishing(): void
@@ -88,7 +91,28 @@ final class PrivateTopicNotifierTest extends TestCase
         $notifier = new PrivateTopicNotifier($facade, $requestStack);
         self::assertTrue($notifier->subscribe('users/42/notifications'));
         self::assertFalse($notifier->subscribe(''));
-        self::assertSame(['users/42/notifications'], array_values($request->attributes->get(PrivateTopicNotifier::REQUEST_TOPICS)));
+        self::assertSame([[PrivateTopicNotifier::TARGET_BROWSER, PrivateTopicNotifier::TARGET_SYSTEM]], array_values($request->attributes->get(PrivateTopicNotifier::REQUEST_TOPICS)));
+    }
+
+    public function testPrivateSystemSubscriptionDoesNotSubscribeBrowserToast(): void
+    {
+        $topic = 'users/42/system-alerts';
+        $request = Request::create('https://example.com/notifications');
+        $requestStack = new RequestStack();
+        $requestStack->push($request);
+        $notifier = new PrivateTopicNotifier($this->createMock(NotifierFacade::class), $requestStack);
+
+        self::assertTrue($notifier->subscribe($topic, PrivateTopicNotifier::TARGET_SYSTEM));
+        self::assertFalse($notifier->subscribe('users/42/bad-target', 'unknown'));
+
+        $extension = new WrapNotifyExtension(['enabled' => true, 'public_url' => 'https://example.com/.well-known/mercure'], $requestStack);
+        $browserHtml = $extension->renderBrowser();
+        $systemHtml = $extension->renderSystem();
+
+        self::assertStringContainsString('[]', $browserHtml);
+        self::assertStringNotContainsString($topic, $browserHtml);
+        self::assertStringContainsString($topic, $systemHtml);
+        self::assertStringContainsString('"withCredentials":true', $systemHtml);
     }
 
     /** @param array<int, Grant> $grants */

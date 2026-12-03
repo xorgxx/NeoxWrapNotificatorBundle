@@ -883,7 +883,7 @@ HTML;
         }
 
         $baseUrlJs = json_encode($this->wrap_notificator["public_url"] ?? '', JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-        $requestTopics = (array) $this->requestStack?->getCurrentRequest()?->attributes->get(PrivateTopicNotifier::REQUEST_TOPICS, []);
+        $requestTopics = $this->privateTopicsFor(PrivateTopicNotifier::TARGET_BROWSER);
         $topics = array_values(array_unique([...$topics, ...$requestTopics]));
         if ($requestTopics !== [] && !array_key_exists('withCredentials', $options)) {
             $options['withCredentials'] = true;
@@ -938,7 +938,7 @@ HTML;
         }
 
         $baseUrlJs = json_encode($this->wrap_notificator["public_url"] ?? '', JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-        $requestTopics = (array) $this->requestStack?->getCurrentRequest()?->attributes->get(PrivateTopicNotifier::REQUEST_TOPICS, []);
+        $requestTopics = $this->privateTopicsFor(PrivateTopicNotifier::TARGET_SYSTEM);
         $topics = array_values(array_unique([...$topics, ...$requestTopics]));
         if ($requestTopics !== [] && !array_key_exists('withCredentials', $options)) {
             $options['withCredentials'] = true;
@@ -980,6 +980,20 @@ HTML;
         }
 
         return self::protocolVersionForHub($this->hub);
+    }
+
+    /** @return list<string> */
+    private function privateTopicsFor(string $target): array
+    {
+        $registered = (array) $this->requestStack?->getCurrentRequest()?->attributes->get(PrivateTopicNotifier::REQUEST_TOPICS, []);
+        $topics = [];
+        foreach ($registered as $topic => $targets) {
+            if (is_string($topic) && in_array($target, (array) $targets, true)) {
+                $topics[] = $topic;
+            }
+        }
+
+        return $topics;
     }
 
     private static function protocolVersionForHub(object $hub): string

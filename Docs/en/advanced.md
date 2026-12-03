@@ -157,7 +157,7 @@ By default, the topic is `wrap_notificator/flash/{sessionId}`. In your layout:
 
 ### Generic private topics
 
-`PrivateTopicNotifier` connects the current controller request, the subscriber cookie grant, and the Twig listener. Use a user-specific topic after checking access to that user's data.
+`PrivateTopicNotifier` connects the current controller request, the subscriber cookie grant, and the selected Twig listener. Use a user-specific topic after checking access to that user's data.
 
 Configure the Mercure hub and enable subscriber cookies:
 
@@ -194,7 +194,7 @@ final class OrderController extends AbstractController
         $topic = 'users/'.$user->getUserIdentifier().'/notifications';
         // Grant this request's subscriber cookie access and let Twig listen;
         // this call does not publish an update.
-        $mercure->subscribe($topic);
+        $mercure->subscribe($topic, PrivateTopicNotifier::TARGET_BOTH);
 
         return $this->render('notifications/index.html.twig');
     }
@@ -208,7 +208,7 @@ Include the listener in the rendered template or its layout:
 {{ wrap_notify_browser() }}
 ```
 
-The topic is added automatically to this page's browser subscription, with `withCredentials: true`. `subscribe()` only grants and listens; a producer must publish to the same topic separately. For example, inject `NotifierFacade` in the code that creates a notification:
+The topic is added automatically to the selected page listeners, with `withCredentials: true`. The target can be `PrivateTopicNotifier::TARGET_BROWSER`, `TARGET_SYSTEM`, or `TARGET_BOTH` (the default). Use `wrap_notify_browser()` for an in-page toast, `wrap_notify_system()` for OS notifications, or both helpers with `TARGET_BOTH`. `subscribe()` only grants and listens; a producer must publish to the same topic separately. For example, inject `NotifierFacade` in the code that creates a notification:
 
 ```php
 $notifier->notifyBrowser($topic, [
@@ -218,6 +218,8 @@ $notifier->notifyBrowser($topic, [
 ```
 
 The publisher and subscriber must use the exact same topic. The subscriber cookie is issued for the current authenticated request, so call `subscribe()` before rendering the response. Do not accept arbitrary topics from request input; derive them from the authenticated user and the application's access checks.
+
+To publish and select the display target in one call, pass the target as the third argument to `publish($topic, $data, PrivateTopicNotifier::TARGET_SYSTEM)` (or `TARGET_BROWSER` / `TARGET_BOTH`). The default is `TARGET_BOTH`.
 
 ### iziToast rendering (toast) when available
 

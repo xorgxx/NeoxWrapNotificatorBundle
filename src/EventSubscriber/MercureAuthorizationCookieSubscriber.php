@@ -97,7 +97,7 @@ final class MercureAuthorizationCookieSubscriber implements EventSubscriberInter
                 : rtrim($prefix, '/').'/'.$session->getId()] = true;
         }
 
-        foreach ((array) $request->attributes->get(PrivateTopicNotifier::REQUEST_TOPICS, []) as $topic) {
+        foreach (array_keys((array) $request->attributes->get(PrivateTopicNotifier::REQUEST_TOPICS, [])) as $topic) {
             $topics[(string) $topic] = true;
         }
 
