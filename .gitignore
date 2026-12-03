@@ -40,3 +40,7 @@ yarn-error.log
 ###< symfony/webpack-encore-bundle ###
 /assets/build/
 /.junie/
+
+# Local tooling caches
+/.php-cs-fixer.cache
+/.phpunit.result.cache
