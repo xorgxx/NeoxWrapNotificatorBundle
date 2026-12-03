@@ -18,6 +18,50 @@ VAPID_PRIVATE_KEY=yourPrivateKey
 VAPID_SUBJECT=mailto:you@example.com
 ```
 
+### Mercure protocol 0.x or 1.0
+
+Select the protocol on the Symfony Mercure hub. The bundle reads `HubInterface::getProtocolVersion()` to render Twig subscriptions with `topic=` (0.x) or `match=` (1.0); Symfony Mercure uses the hub version to build subscriber JWTs and choose the cookie name.
+
+Protocol 0.x remains the default. To switch to 1.0, configure the hub in `config/packages/mercure.yaml`:
+
+```yaml
+mercure:
+  hubs:
+    default:
+      url: '%env(MERCURE_URL)%'
+      public_url: '%env(MERCURE_PUBLIC_URL)%'
+      protocol_version: '1.0'
+      jwt:
+        secret: '%env(MERCURE_JWT_SECRET)%'
+        claims:
+          iss: 'https://example.com'
+          sub: 'symfony'
+          client_id: 'symfony'
+```
+
+Configure Symfony and the hub for the same protocol. Under 1.0, clients subscribe with `match` (exact topic) or `match_urlpattern` (URL Pattern); cookies use the name configured on the hub, defaulting to `__Secure-mercure_access_token`, and require HTTPS. WrapNotificator helpers currently subscribe to exact topics; 0.x URI Templates are not converted to URL Patterns.
+
+#### Trust the issuer on the hub
+
+`claims.iss` must exactly match an `issuer` block identifier configured on the hub. For the example above, the hub's Caddyfile can contain:
+
+```caddyfile
+mercure.example.com {
+    mercure {
+        issuer https://example.com {
+            publisher {
+                jwt {env.MERCURE_PUBLISHER_JWT_KEY} HS256
+            }
+            subscriber {
+                jwt {env.MERCURE_SUBSCRIBER_JWT_KEY} HS256
+            }
+        }
+    }
+}
+```
+
+Set `MERCURE_TRUSTED_ISSUERS=https://example.com`, `MERCURE_PUBLISHER_JWT_KEY`, and `MERCURE_SUBSCRIBER_JWT_KEY` in the hub environment. Both keys must match the signing key configured in Symfony (`MERCURE_JWT_SECRET`) for publisher tokens and subscriber cookies. The official Mercure image's Caddyfile uses `MERCURE_TRUSTED_ISSUERS` as the `issuer` identifier. With a custom Caddyfile, set the identifier explicitly as above. The issuer identifies the application signing the JWT; it is not the hub URL.
+
 ### Bundle Configuration
 Create `config/packages/wrap_notificator.yaml`:
 

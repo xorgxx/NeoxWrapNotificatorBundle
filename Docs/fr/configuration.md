@@ -18,6 +18,50 @@ VAPID_PRIVATE_KEY=yourPrivateKey
 VAPID_SUBJECT=mailto:you@example.com
 ```
 
+### Protocole Mercure 0.x ou 1.0
+
+Le choix du protocole se fait sur le hub Symfony. Le bundle lit `HubInterface::getProtocolVersion()` pour générer les abonnements Twig en `topic=` (0.x) ou `match=` (1.0), et le composant Mercure utilise la version du hub pour fabriquer le JWT et choisir le nom du cookie.
+
+Le protocole 0.x reste le défaut. Pour passer en 1.0, configurez le hub dans `config/packages/mercure.yaml` :
+
+```yaml
+mercure:
+  hubs:
+    default:
+      url: '%env(MERCURE_URL)%'
+      public_url: '%env(MERCURE_PUBLIC_URL)%'
+      protocol_version: '1.0'
+      jwt:
+        secret: '%env(MERCURE_JWT_SECRET)%'
+        claims:
+          iss: 'https://example.com'
+          sub: 'symfony'
+          client_id: 'symfony'
+```
+
+Le hub et Symfony doivent être configurés pour le même protocole. En 1.0, les clients s'abonnent avec `match` (topic exact) ou `match_urlpattern` (URL Pattern) ; les cookies utilisent le nom configuré par le hub, par défaut `__Secure-mercure_access_token`, et nécessitent HTTPS. Les topics fournis par les helpers WrapNotificator sont exacts ; les URI Templates 0.x ne sont pas convertis en URL Patterns.
+
+#### Déclarer l'émetteur de confiance sur le hub
+
+La valeur `claims.iss` doit correspondre exactement à l'identifiant d'un bloc `issuer` du hub. Pour l'exemple ci-dessus, le Caddyfile du hub peut contenir :
+
+```caddyfile
+mercure.example.com {
+    mercure {
+        issuer https://example.com {
+            publisher {
+                jwt {env.MERCURE_PUBLISHER_JWT_KEY} HS256
+            }
+            subscriber {
+                jwt {env.MERCURE_SUBSCRIBER_JWT_KEY} HS256
+            }
+        }
+    }
+}
+```
+
+Définissez `MERCURE_TRUSTED_ISSUERS=https://example.com` ainsi que `MERCURE_PUBLISHER_JWT_KEY` et `MERCURE_SUBSCRIBER_JWT_KEY` dans l'environnement du hub. Les deux clés doivent correspondre à la clé de signature configurée côté Symfony (`MERCURE_JWT_SECRET`) pour les tokens publiés et les cookies d'abonnement. Avec le Caddyfile officiel de l'image Mercure, `MERCURE_TRUSTED_ISSUERS` fournit l'identifiant du bloc `issuer`. Si vous utilisez un Caddyfile personnalisé, écrivez cet identifiant explicitement comme ci-dessus. L'issuer identifie l'application qui signe le JWT ; ce n'est pas l'URL du hub.
+
 ### Configuration du bundle
 Créez le fichier `config/packages/wrap_notificator.yaml` :
 

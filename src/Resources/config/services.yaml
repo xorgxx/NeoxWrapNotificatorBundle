@@ -45,6 +45,8 @@ services:
             $loggingConfig: '%wrap_notificator.logging%'
             $bccConfig: '%wrap_notificator.bcc%'
 
+    Neox\WrapNotificatorBundle\Service\PrivateTopicNotifier: ~
+
     # Controllers
     Neox\WrapNotificatorBundle\Controller\NotificationWidgetController:
         arguments:
@@ -60,6 +62,8 @@ services:
     Neox\WrapNotificatorBundle\Twig\WrapNotifyExtension:
         arguments:
             $wrap_notificator: '%wrap_notificator.mercure%'
+            $hub: '@?mercure.hub.default'
+            $requestStack: '@request_stack'
 #            $enabled: '%wrap_notificator.mercure.enabled%'
 #            $turboEnabled: '%wrap_notificator.mercure.turbo_enabled%'
         tags: ['twig.extension']

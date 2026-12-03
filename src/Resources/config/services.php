@@ -42,6 +42,11 @@ return static function (ContainerConfigurator $configurator): void {
     $services->set(NotifierFacade::class)
         ->arg('$dedupe', service('?'.DedupeRepositoryInterface::class));
 
+    $services->set(\Neox\WrapNotificatorBundle\Twig\WrapNotifyExtension::class)
+        ->arg('$wrap_notificator', '%wrap_notificator.mercure%')
+        ->arg('$hub', service('?mercure.hub.default'))
+        ->tag('twig.extension');
+
     // Alias interface to implementation
     $services->alias(SenderInterface::class, TypedSender::class);
 

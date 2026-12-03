@@ -105,7 +105,7 @@ final class LiveFlashResponseSubscriber implements EventSubscriberInterface
                     'title' => 'Notifications',
                     'messages' => $items,
                 ],
-                metadata: ['source' => 'live_flash'],
+                metadata: ['source' => 'live_flash', 'private' => true],
             );
 
             return;
@@ -124,7 +124,7 @@ final class LiveFlashResponseSubscriber implements EventSubscriberInterface
                         'title' => 'Notification',
                         'message' => (string) $message,
                     ],
-                    metadata: ['source' => 'live_flash'],
+                    metadata: ['source' => 'live_flash', 'private' => true],
                 );
             }
         }

@@ -155,6 +155,70 @@ By default, the topic is `wrap_notificator/flash/{sessionId}`. In your layout:
 {{ wrap_notify_browser(['wrap_notificator/flash/' ~ app.session.id]) }}
 ```
 
+### Generic private topics
+
+`PrivateTopicNotifier` connects the current controller request, the subscriber cookie grant, and the Twig listener. Use a user-specific topic after checking access to that user's data.
+
+Configure the Mercure hub and enable subscriber cookies:
+
+```dotenv
+MERCURE_URL=https://example.com/.well-known/mercure
+MERCURE_PUBLIC_URL=https://example.com/.well-known/mercure
+MERCURE_JWT_SECRET=change-this-secret
+```
+
+```yaml
+# config/packages/wrap_notificator.yaml
+wrap_notificator:
+  mercure:
+    enabled: true
+    subscriber_cookie: true
+```
+
+Register the private topic in the controller that renders the page:
+
+```php
+use Neox\WrapNotificatorBundle\Service\PrivateTopicNotifier;
+use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Component\HttpFoundation\Response;
+
+final class OrderController extends AbstractController
+{
+    public function showNotifications(PrivateTopicNotifier $mercure): Response
+    {
+        $user = $this->getUser();
+        if (null === $user) {
+            throw $this->createAccessDeniedException();
+        }
+
+        $topic = 'users/'.$user->getUserIdentifier().'/notifications';
+        // Grant this request's subscriber cookie access and let Twig listen;
+        // this call does not publish an update.
+        $mercure->subscribe($topic);
+
+        return $this->render('notifications/index.html.twig');
+    }
+}
+```
+
+Include the listener in the rendered template or its layout:
+
+```twig
+{{ wrap_notify_bootstrap() }}
+{{ wrap_notify_browser() }}
+```
+
+The topic is added automatically to this page's browser subscription, with `withCredentials: true`. `subscribe()` only grants and listens; a producer must publish to the same topic separately. For example, inject `NotifierFacade` in the code that creates a notification:
+
+```php
+$notifier->notifyBrowser($topic, [
+    'title' => 'Order updated',
+    'message' => 'Your order is ready.',
+], ['private' => true]);
+```
+
+The publisher and subscriber must use the exact same topic. The subscriber cookie is issued for the current authenticated request, so call `subscribe()` before rendering the response. Do not accept arbitrary topics from request input; derive them from the authenticated user and the application's access checks.
+
 ### iziToast rendering (toast) when available
 
 If iziToast is loaded on the page (presence of `window.iziToast`), the bundle will automatically render notifications (Mercure and Live Flash) using **iziToast**.

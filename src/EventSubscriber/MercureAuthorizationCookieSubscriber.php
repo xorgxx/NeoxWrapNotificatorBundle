@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Neox\WrapNotificatorBundle\EventSubscriber;
 
 use Neox\WrapNotificatorBundle\Contract\MercureGrantProviderInterface;
+use Neox\WrapNotificatorBundle\Service\PrivateTopicNotifier;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
@@ -16,7 +17,7 @@ use Symfony\Component\Mercure\HubInterface;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 
 /**
- * Pose le cookie d'autorisation abonné Mercure (`mercureAuthorization`)
+ * Pose le cookie d'autorisation abonné Mercure (nom défini par le hub)
  * à chaque réponse d'un utilisateur authentifié, et demande son
  * expiration quand le navigateur arrive anonyme avec un cookie résiduel
  * (logout, expiration de session).
@@ -37,12 +38,6 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
  */
 final class MercureAuthorizationCookieSubscriber implements EventSubscriberInterface
 {
-    /**
-     * Nom du cookie posé par {@see Authorization} — constante privée
-     * upstream, non exposée par HubInterface dans les versions supportées.
-     */
-    private const COOKIE_NAME = 'mercureAuthorization';
-
     /**
      * @param iterable<MercureGrantProviderInterface> $grantProviders
      * @param array<string, mixed>                    $mercureConfig
@@ -75,7 +70,7 @@ final class MercureAuthorizationCookieSubscriber implements EventSubscriberInter
         if (null === $this->tokenStorage?->getToken()?->getUser()) {
             // Déconnexion : le navigateur présente encore le cookie →
             // on demande son expiration (Set-Cookie passé en même temps).
-            if ($request->cookies->has(self::COOKIE_NAME)) {
+            if ($request->cookies->has($this->getCookieName())) {
                 try {
                     $this->authorization->clearCookie($request);
                 } catch (RuntimeException) {
@@ -96,7 +91,14 @@ final class MercureAuthorizationCookieSubscriber implements EventSubscriberInter
 
         if ($request->hasSession() && ($session = $request->getSession())->isStarted()) {
             $prefix = (string) ($this->liveFlashConfig['default_topic_prefix'] ?? 'wrap_notificator/flash');
-            $topics[rtrim($prefix, '/').'/'.$session->getId()] = true;
+            $flashTopic = $request->attributes->get(LiveFlashControllerSubscriber::ATTR_TOPIC);
+            $topics[is_string($flashTopic) && $flashTopic !== ''
+                ? $flashTopic
+                : rtrim($prefix, '/').'/'.$session->getId()] = true;
+        }
+
+        foreach ((array) $request->attributes->get(PrivateTopicNotifier::REQUEST_TOPICS, []) as $topic) {
+            $topics[(string) $topic] = true;
         }
 
         // Grants applicatifs : chaque provider autoconfigure-tagué
@@ -105,6 +107,20 @@ final class MercureAuthorizationCookieSubscriber implements EventSubscriberInter
             foreach ($provider->getGrants($request) as $topic) {
                 $topics[(string) $topic] = true;
             }
+        }
+
+        // An empty subscriber JWT is never useful. Remove a stale cookie so
+        // grants from a previous authenticated session cannot linger.
+        if ($topics === []) {
+            if ($request->cookies->has($this->getCookieName())) {
+                try {
+                    $this->authorization->clearCookie($request);
+                } catch (RuntimeException) {
+                    // The configured hub may not share the browser's host.
+                }
+            }
+
+            return;
         }
 
         try {
@@ -117,5 +133,23 @@ final class MercureAuthorizationCookieSubscriber implements EventSubscriberInter
                 'msg' => $e->getMessage(),
             ]);
         }
+    }
+
+    private function getCookieName(): string
+    {
+        if (null !== $this->hub) {
+            return self::cookieNameForHub($this->hub);
+        }
+
+        return 'mercureAuthorization';
+    }
+
+    private static function cookieNameForHub(object $hub): string
+    {
+        if (method_exists($hub, 'getCookieName')) {
+            return $hub->getCookieName();
+        }
+
+        return 'mercureAuthorization';
     }
 }

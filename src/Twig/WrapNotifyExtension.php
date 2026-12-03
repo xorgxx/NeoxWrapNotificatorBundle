@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Neox\WrapNotificatorBundle\Twig;
 
+use Neox\WrapNotificatorBundle\Service\PrivateTopicNotifier;
+use Symfony\Component\HttpFoundation\RequestStack;
+use Symfony\Component\Mercure\HubInterface;
 use Twig\Extension\AbstractExtension;
 use Twig\TwigFunction;
 
@@ -14,6 +17,8 @@ final class WrapNotifyExtension extends AbstractExtension
      */
     public function __construct(
         private readonly array $wrap_notificator,
+        private readonly ?RequestStack $requestStack = null,
+        private readonly ?HubInterface $hub = null,
     ) {
     }
 
@@ -217,15 +222,17 @@ HTML;
         try {
             const url = new URL(baseUrl);
             const params = new URLSearchParams(url.search);
-            (Array.isArray(topics) ? topics : [topics]).forEach(t => {
-                if (t) { params.append('topic', t); }
-            });
-            url.search = params.toString();
 
             // Decide credentials: default false; enable by passing options.withCredentials === true
             const withCreds = options && Object.prototype.hasOwnProperty.call(options, 'withCredentials')
                 ? !!options.withCredentials
                 : false;
+            const protocolVersion = options.protocolVersion || '0.x';
+            const topicParameter = protocolVersion === '1.0' ? 'match' : 'topic';
+            (Array.isArray(topics) ? topics : [topics]).forEach(t => {
+                if (t) { params.append(topicParameter, t); }
+            });
+            url.search = params.toString();
 
             // Turbo-aware registry: at most one open EventSource per URL, all closed
             // before Turbo caches the page (pagehide/beforeunload never fire under Turbo Drive).
@@ -241,12 +248,12 @@ HTML;
                 window.addEventListener('beforeunload', closeAll);
             }
 
-            const registryKey = url.toString() + '|' + (withCreds ? '1' : '0');
+            // Keep independent EventSources for distinct topic sets. Replacing
+            // the prior source here silently unsubscribed other page widgets.
+            const topicKey = [...new Set(Array.isArray(topics) ? topics : [topics])].filter(Boolean).sort().join('\u001f');
+            const registryKey = url.toString() + '|' + (withCreds ? '1' : '0') + '|' + topicKey;
             const previous = registry.sources.get(registryKey);
-            if (previous) {
-                try { previous.close(); } catch (_) {}
-                registry.sources.delete(registryKey);
-            }
+            if (previous) { try { previous.close(); } catch (_) {} }
 
             const es = new EventSource(url.toString(), { withCredentials: withCreds });
             registry.sources.set(registryKey, es);
@@ -875,14 +882,20 @@ HTML;
             return '';
         }
 
-        $baseUrlJs = json_encode($this->wrap_notificator["public_url"] ?? '', JSON_THROW_ON_ERROR);
-        $topicsJs = json_encode(array_values($topics), JSON_THROW_ON_ERROR);
+        $baseUrlJs = json_encode($this->wrap_notificator["public_url"] ?? '', JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        $requestTopics = (array) $this->requestStack?->getCurrentRequest()?->attributes->get(PrivateTopicNotifier::REQUEST_TOPICS, []);
+        $topics = array_values(array_unique([...$topics, ...$requestTopics]));
+        if ($requestTopics !== [] && !array_key_exists('withCredentials', $options)) {
+            $options['withCredentials'] = true;
+        }
+        $topicsJs = json_encode($topics, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         $turboJs = ($this->wrap_notificator["turbo_enabled"] ?? false) ? 'true' : 'false';
 
         // Merge provided options with defaults from configuration when not set
         if (!array_key_exists('turbo', $options)) {
             $options['turbo'] = $this->wrap_notificator["turbo_enabled"] ?? false;
         }
+        $options['protocolVersion'] = $this->getProtocolVersion();
         if (!array_key_exists('withCredentials', $options)) {
             $options['withCredentials'] = (bool)($this->wrap_notificator['with_credentials_default'] ?? false);
         }
@@ -924,12 +937,21 @@ HTML;
             return '';
         }
 
-        $baseUrlJs = json_encode($this->wrap_notificator["public_url"] ?? '', JSON_THROW_ON_ERROR);
-        $topicsJs = json_encode(array_values($topics), JSON_THROW_ON_ERROR);
+        $baseUrlJs = json_encode($this->wrap_notificator["public_url"] ?? '', JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        $requestTopics = (array) $this->requestStack?->getCurrentRequest()?->attributes->get(PrivateTopicNotifier::REQUEST_TOPICS, []);
+        $topics = array_values(array_unique([...$topics, ...$requestTopics]));
+        if ($requestTopics !== [] && !array_key_exists('withCredentials', $options)) {
+            $options['withCredentials'] = true;
+        }
+        $topicsJs = json_encode($topics, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         $turboJs = ($this->wrap_notificator["turbo_enabled"] ?? false) ? 'true' : 'false';
 
         if (!array_key_exists('turbo', $options)) {
             $options['turbo'] = $this->wrap_notificator["turbo_enabled"] ?? false;
+        }
+        $options['protocolVersion'] = $this->getProtocolVersion();
+        if (!array_key_exists('withCredentials', $options)) {
+            $options['withCredentials'] = (bool) ($this->wrap_notificator['with_credentials_default'] ?? false);
         }
         $optionsJs = json_encode($options, JSON_THROW_ON_ERROR);
 
@@ -949,5 +971,23 @@ HTML;
     }
 </script>
 HTML;
+    }
+
+    private function getProtocolVersion(): string
+    {
+        if (null === $this->hub) {
+            return '0.x';
+        }
+
+        return self::protocolVersionForHub($this->hub);
+    }
+
+    private static function protocolVersionForHub(object $hub): string
+    {
+        if (!method_exists($hub, 'getProtocolVersion')) {
+            return '0.x';
+        }
+
+        return $hub->getProtocolVersion()->value;
     }
 }

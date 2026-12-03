@@ -155,6 +155,92 @@ Par défaut, le topic est `wrap_notificator/flash/{sessionId}`. Dans votre layou
 {{ wrap_notify_browser(['wrap_notificator/flash/' ~ app.session.id]) }}
 ```
 
+### Topics privés génériques
+
+`PrivateTopicNotifier` publie une mise à jour privée, ajoute le topic au grant du cookie Mercure de la réponse courante et l'ajoute automatiquement à l'écoute `wrap_notify_browser()`. Le contrôleur doit construire le topic avec l'identité de l'utilisateur autorisé : tout topic enregistré par ce service est accordé dans le cookie de la requête.
+
+```php
+use Neox\WrapNotificatorBundle\Service\PrivateTopicNotifier;
+use Symfony\Component\HttpFoundation\Response;
+
+public function notifications(PrivateTopicNotifier $mercure): Response
+{
+    $mercure->publish('users/42/notifications', [
+        'title' => 'Commande prête',
+        'message' => 'Votre commande peut être récupérée.',
+    ]);
+
+    return $this->render('notifications.html.twig');
+}
+```
+
+Dans le layout, incluez le bootstrap puis l'écouteur sans liste explicite :
+
+```twig
+{{ wrap_notify_bootstrap() }}
+{{ wrap_notify_browser() }}
+```
+
+Pour autoriser un abonnement privé sans publier immédiatement, appelez `$mercure->subscribe($topic)` dans l'action qui rend la page. Cet appel inscrit le topic dans les attributs de la requête courante. Lors du traitement de la réponse, le subscriber Mercure ajoute ce topic au JWT du cookie `mercureAuthorization`. Puis `wrap_notify_browser()` récupère le même topic dans Twig et ouvre l'EventSource avec `withCredentials: true`. Le cookie est donc lié à la réponse qui rend cette page : appelez `subscribe()` avant `render()`.
+
+Configuration du hub et du cookie abonné :
+
+```dotenv
+MERCURE_URL=https://example.com/.well-known/mercure
+MERCURE_PUBLIC_URL=https://example.com/.well-known/mercure
+MERCURE_JWT_SECRET=change-this-secret
+```
+
+```yaml
+# config/packages/wrap_notificator.yaml
+wrap_notificator:
+  mercure:
+    enabled: true
+    subscriber_cookie: true
+```
+
+Contrôleur qui autorise l'utilisateur connecté à écouter son topic :
+
+```php
+use Neox\WrapNotificatorBundle\Service\PrivateTopicNotifier;
+use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Component\HttpFoundation\Response;
+
+final class OrderController extends AbstractController
+{
+    public function notifications(PrivateTopicNotifier $mercure): Response
+    {
+        $user = $this->getUser();
+        if (null === $user) {
+            throw $this->createAccessDeniedException();
+        }
+
+        $topic = 'users/'.$user->getUserIdentifier().'/notifications';
+        $mercure->subscribe($topic); // Grant + écoute Twig, sans publication
+
+        return $this->render('notifications/index.html.twig');
+    }
+}
+```
+
+Dans `templates/notifications/index.html.twig` (ou le layout commun) :
+
+```twig
+{{ wrap_notify_bootstrap() }}
+{{ wrap_notify_browser() }}
+```
+
+Un producteur distinct peut ensuite publier une mise à jour privée sur exactement le même topic, par exemple avec `NotifierFacade` :
+
+```php
+$notifier->notifyBrowser($topic, [
+    'title' => 'Commande mise à jour',
+    'message' => 'Votre commande est prête.',
+], ['private' => true]);
+```
+
+`subscribe()` accorde uniquement le topic transmis par le code serveur pour la réponse courante. Construisez-le depuis l'utilisateur authentifié et après vérification des droits ; ne le prenez pas directement depuis les paramètres de la requête. Le hub public doit être joignable par le navigateur sur le domaine configuré afin que le cookie fonctionne.
+
 ### Rendu iziToast (toast) si disponible
 
 Si iziToast est chargé dans la page (présence de `window.iziToast`), le bundle affichera automatiquement les notifications (Mercure et Live Flash) via **iziToast**.
